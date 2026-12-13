@@ -1,5 +1,4 @@
 import { useEffect, useState, useMemo } from "react";
-import Papa from "papaparse";
 import { Provider } from "react-redux";
 import {
   createStore,
@@ -410,13 +409,6 @@ const parsedGeoPulseConfig =
   KeplerGlSchema.parseSavedConfig(geopulseMapConfig);
 
 
-const STORE_FOOTFALL = [
-  { store: "City Center", id: "STORE001", visitors: 286 },
-  { store: "North Zone", id: "STORE002", visitors: 307 },
-  { store: "East Zone", id: "STORE003", visitors: 251 },
-  { store: "South Zone", id: "STORE004", visitors: 140 },
-  { store: "West Zone", id: "STORE005", visitors: 307 },
-];
 
 const COLORS = ["#7c6cff", "#21c7a8", "#f6ad55", "#ec6b91", "#45a4e8"];
 
@@ -447,6 +439,7 @@ function SectionTitle({ eyebrow, title, description }) {
 
 function GeoPulseDashboard() {
   const [hourly, setHourly] = useState([]);
+  const [storeFootfall, setStoreFootfall] = useState([]);
   const [cannibalization, setCannibalization] = useState([]);
   const [gpsCount, setGpsCount] = useState(100000);
   const [deviceCount, setDeviceCount] = useState(1000);
@@ -458,61 +451,36 @@ function GeoPulseDashboard() {
   useEffect(() => {
     let active = true;
 
-    const parseCsv = (url) =>
-      new Promise((resolve, reject) => {
-        Papa.parse(url, {
-          download: true,
-          header: true,
-          skipEmptyLines: true,
-          complete: (result) => resolve(result.data),
-          error: reject,
-        });
-      });
-
     async function loadDashboardData() {
       try {
-        const [h3Rows, cannRows, gpsRows] = await Promise.all([
-          parseCsv("/h3_footfall.csv"),
-          parseCsv("/store_cannibalization.csv"),
-          parseCsv("/mobile_gps_pings.csv"),
-        ]);
+        const endpoints = [
+          "/api/hourly-footfall",
+          "/api/cannibalization",
+          "/api/store-footfall",
+        ];
+
+        const responses = await Promise.all(
+          endpoints.map(async (url) => {
+            const response = await fetch(url);
+            if (!response.ok) {
+              throw new Error(`API request failed: ${url} (${response.status})`);
+            }
+            return response.json();
+          })
+        );
 
         if (!active) return;
 
-        const hourMap = new Map();
+        const [hourlyRows, cannibalizationRows, storeRows] = responses;
 
-        h3Rows.forEach((row) => {
-          const hour = Number(row.HOUR);
-          const footfall = Number(row.FOOTFALL) || 0;
-          hourMap.set(hour, (hourMap.get(hour) || 0) + footfall);
-        });
-
-        setHourly(
-          Array.from({ length: 24 }, (_, hour) => ({
-            hour: `${String(hour).padStart(2, "0")}:00`,
-            hourNumber: hour,
-            footfall: hourMap.get(hour) || 0,
-          }))
-        );
-
-        setCannibalization(
-          cannRows
-            .map((row) => ({
-              ...row,
-              percentage: Number(row.CANNIBALIZATION_PERCENT) || 0,
-              shared: Number(row.SHARED_VISITORS) || 0,
-            }))
-            .sort((a, b) => b.percentage - a.percentage)
-        );
-
-        setGpsCount(gpsRows.length);
-        setDeviceCount(new Set(gpsRows.map((row) => row.DeviceID)).size);
-        setH3Count(new Set(h3Rows.map((row) => row.H3_INDEX)).size);
+        setHourly(hourlyRows);
+        setCannibalization(cannibalizationRows);
+        setStoreFootfall(storeRows);
         setLoading(false);
       } catch (error) {
-        console.error("Dashboard data loading failed:", error);
+        console.error("Dashboard API loading failed:", error);
         if (active) {
-          setDataError("Some dashboard data could not be loaded. Check CSV files in public folder.");
+          setDataError("Dashboard API could not load data. Check that the GeoPulse backend is running.");
           setLoading(false);
         }
       }
@@ -551,17 +519,26 @@ function GeoPulseDashboard() {
     .reduce((sum, row) => sum + row.footfall, 0);
 
   useEffect(() => {
-    Papa.parse("/mobile_gps_pings.csv", {
-      download: true,
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        const rows = results.data.map((row) => [
+    let active = true;
+
+    async function loadGpsData() {
+      try {
+        const response = await fetch("/api/gps-pings?limit=100000");
+        if (!response.ok) throw new Error(`GPS API failed: ${response.status}`);
+
+        const result = await response.json();
+        if (!active) return;
+
+        const gpsRows = result.data || [];
+        const rows = gpsRows.map((row) => [
           row.DeviceID,
           Number(row.Latitude),
           Number(row.Longitude),
           row.Timestamp,
         ]);
+
+        setGpsCount(result.total ?? gpsRows.length);
+        setDeviceCount(new Set(gpsRows.map((row) => row.DeviceID)).size);
 
         store.dispatch(
           addDataToMap({
@@ -583,19 +560,30 @@ function GeoPulseDashboard() {
             options: { centerMap: false, readOnly: false },
           })
         );
-      },
-    });
+      } catch (error) {
+        console.error("GPS API loading failed:", error);
+        if (active) setDataError("GPS map data could not be loaded from the backend API.");
+      }
+    }
+
+    loadGpsData();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    Papa.parse("/h3_footfall.csv", {
-      download: true,
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
+    let active = true;
+
+    async function loadH3Data() {
+      try {
+        const response = await fetch("/api/h3-footfall");
+        if (!response.ok) throw new Error(`H3 API failed: ${response.status}`);
+
+        const h3Rows = await response.json();
+        if (!active) return;
+
         const cellMap = new Map();
 
-        results.data.forEach((row) => {
+        h3Rows.forEach((row) => {
           const id = row.H3_INDEX;
           if (!id) return;
 
@@ -625,7 +613,8 @@ function GeoPulseDashboard() {
           cell.TOTAL_PINGS,
         ]);
 
-        console.log("GeoPulse map H3 cells:", rows.length);
+        setH3Count(cellMap.size);
+        console.log("GeoPulse API H3 cells:", rows.length);
 
         store.dispatch(
           addDataToMap({
@@ -649,9 +638,14 @@ function GeoPulseDashboard() {
             config: parsedGeoPulseConfig,
           })
         );
-      },
-      error: (error) => console.error("H3 map CSV loading failed:", error),
-    });
+      } catch (error) {
+        console.error("H3 API loading failed:", error);
+        if (active) setDataError("H3 map data could not be loaded from the backend API.");
+      }
+    }
+
+    loadH3Data();
+    return () => { active = false; };
   }, []);
 
   return (
@@ -790,7 +784,7 @@ function GeoPulseDashboard() {
               </div>
               <div className="chart-area store-chart">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={STORE_FOOTFALL} margin={{ top: 10, right: 15, left: 0, bottom: 5 }}>
+                  <BarChart data={storeFootfall} margin={{ top: 10, right: 15, left: 0, bottom: 5 }}>
                     <CartesianGrid stroke="#27334a" strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="id" stroke="#8490a7" tickLine={false} axisLine={false} />
                     <YAxis stroke="#8490a7" tickLine={false} axisLine={false} />
@@ -800,7 +794,7 @@ function GeoPulseDashboard() {
                 </ResponsiveContainer>
               </div>
               <div className="store-summary">
-                {STORE_FOOTFALL.map((store, index) => (
+                {storeFootfall.map((store, index) => (
                   <div className="store-summary-item" key={store.id}>
                     <span className="store-dot" style={{ background: COLORS[index] }} />
                     <span>{store.store}</span>
@@ -929,7 +923,7 @@ function GeoPulseDashboard() {
 
           <footer className="footer">
             <span>GeoPulse · Hyper-Local Retail Mobility Analytics</span>
-            <span>{loading ? "Loading dashboard data..." : "All CSV datasets loaded"} · Built with React, Kepler.gl, Snowflake & dbt</span>
+            <span>{loading ? "Loading dashboard data..." : "All API datasets loaded"} · Built with React, Kepler.gl, Snowflake & dbt</span>
           </footer>
         </div>
       </main>
