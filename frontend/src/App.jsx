@@ -444,6 +444,9 @@ function GeoPulseDashboard() {
   const [gpsCount, setGpsCount] = useState(100000);
   const [deviceCount, setDeviceCount] = useState(1000);
   const [h3Count, setH3Count] = useState(351);
+  const [h3Rows, setH3Rows] = useState([]);
+  const [mapHour, setMapHour] = useState(0);
+  const [isMapPlaying, setIsMapPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedHour, setSelectedHour] = useState("all");
   const [dataError, setDataError] = useState("");
@@ -578,66 +581,12 @@ function GeoPulseDashboard() {
         const response = await fetch("/api/h3-footfall");
         if (!response.ok) throw new Error(`H3 API failed: ${response.status}`);
 
-        const h3Rows = await response.json();
+        const rows = await response.json();
         if (!active) return;
 
-        const cellMap = new Map();
-
-        h3Rows.forEach((row) => {
-          const id = row.H3_INDEX;
-          if (!id) return;
-
-          const current = cellMap.get(id) || {
-            H3_INDEX: id,
-            latSum: 0,
-            lonSum: 0,
-            count: 0,
-            FOOTFALL: 0,
-            TOTAL_PINGS: 0,
-          };
-
-          current.latSum += Number(row.LATITUDE) || 0;
-          current.lonSum += Number(row.LONGITUDE) || 0;
-          current.count += 1;
-          current.FOOTFALL += Number(row.FOOTFALL) || 0;
-          current.TOTAL_PINGS += Number(row.TOTAL_PINGS) || 0;
-
-          cellMap.set(id, current);
-        });
-
-        const rows = Array.from(cellMap.values()).map((cell) => [
-          cell.H3_INDEX,
-          cell.latSum / cell.count,
-          cell.lonSum / cell.count,
-          cell.FOOTFALL,
-          cell.TOTAL_PINGS,
-        ]);
-
-        setH3Count(cellMap.size);
-        console.log("GeoPulse API H3 cells:", rows.length);
-
-        store.dispatch(
-          addDataToMap({
-            datasets: {
-              info: {
-                label: "GeoPulse Aggregated H3 Footfall",
-                id: "h3_cells",
-              },
-              data: {
-                fields: [
-                  { name: "H3_INDEX", type: "string" },
-                  { name: "LATITUDE", type: "real" },
-                  { name: "LONGITUDE", type: "real" },
-                  { name: "FOOTFALL", type: "integer" },
-                  { name: "TOTAL_PINGS", type: "integer" },
-                ],
-                rows,
-              },
-            },
-            options: { centerMap: false, readOnly: false },
-            config: parsedGeoPulseConfig,
-          })
-        );
+        setH3Rows(rows);
+        setH3Count(new Set(rows.map((row) => row.H3_INDEX)).size);
+        console.log("GeoPulse API H3 records:", rows.length);
       } catch (error) {
         console.error("H3 API loading failed:", error);
         if (active) setDataError("H3 map data could not be loaded from the backend API.");
@@ -647,6 +596,84 @@ function GeoPulseDashboard() {
     loadH3Data();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!h3Rows.length) return;
+
+    const cellMap = new Map();
+
+    h3Rows
+      .filter((row) => Number(row.HOUR) === mapHour)
+      .forEach((row) => {
+        const id = row.H3_INDEX;
+        if (!id) return;
+
+        const cell = cellMap.get(id) || {
+          H3_INDEX: id,
+          latSum: 0,
+          lonSum: 0,
+          count: 0,
+          FOOTFALL: 0,
+          TOTAL_PINGS: 0,
+        };
+
+        cell.latSum += Number(row.LATITUDE) || 0;
+        cell.lonSum += Number(row.LONGITUDE) || 0;
+        cell.count += 1;
+        cell.FOOTFALL += Number(row.FOOTFALL) || 0;
+        cell.TOTAL_PINGS += Number(row.TOTAL_PINGS) || 0;
+        cellMap.set(id, cell);
+      });
+
+    const rows = Array.from(cellMap.values()).map((cell) => [
+      cell.H3_INDEX,
+      cell.latSum / cell.count,
+      cell.lonSum / cell.count,
+      cell.FOOTFALL,
+      cell.TOTAL_PINGS,
+    ]);
+
+    console.log(`GeoPulse H3 cells for hour ${mapHour}:`, rows.length);
+
+    store.dispatch(
+      addDataToMap({
+        datasets: {
+          info: {
+            label: "GeoPulse Aggregated H3 Footfall",
+            id: "h3_cells",
+          },
+          data: {
+            fields: [
+              { name: "H3_INDEX", type: "string" },
+              { name: "LATITUDE", type: "real" },
+              { name: "LONGITUDE", type: "real" },
+              { name: "FOOTFALL", type: "integer" },
+              { name: "TOTAL_PINGS", type: "integer" },
+            ],
+            rows,
+          },
+        },
+        options: { centerMap: false, readOnly: false },
+        config: parsedGeoPulseConfig,
+      })
+    );
+  }, [h3Rows, mapHour]);
+
+  useEffect(() => {
+    if (!isMapPlaying || !h3Rows.length) return;
+
+    const timer = setInterval(() => {
+      setMapHour((current) => {
+        if (current >= 23) {
+          setIsMapPlaying(false);
+          return 23;
+        }
+        return current + 1;
+      });
+    }, 1200);
+
+    return () => clearInterval(timer);
+  }, [isMapPlaying, h3Rows.length]);
 
   return (
     <div className="app">
@@ -879,6 +906,43 @@ function GeoPulseDashboard() {
               <div className="map-toolbar">
                 <div><span className="legend-dot gps-dot" /> GPS pings <span className="legend-dot h3-dot" /> H3 footfall</div>
                 <span className="small-tag">3D MAP VIEW</span>
+              </div>
+              <div className="map-hour-controls">
+                <div className="map-hour-heading">
+                  <span>HOURLY MAP PLAYBACK</span>
+                  <strong>{String(mapHour).padStart(2, "0")}:00</strong>
+                </div>
+                <input
+                  className="map-hour-slider"
+                  type="range"
+                  min="0"
+                  max="23"
+                  step="1"
+                  value={mapHour}
+                  onChange={(event) => {
+                    setIsMapPlaying(false);
+                    setMapHour(Number(event.target.value));
+                  }}
+                  aria-label="Select map hour"
+                />
+                <div className="map-hour-actions">
+                  <button
+                    type="button"
+                    onClick={() => setIsMapPlaying((playing) => !playing)}
+                  >
+                    {isMapPlaying ? "Pause" : "Play"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMapPlaying(false);
+                      setMapHour(0);
+                    }}
+                  >
+                    Reset
+                  </button>
+                  <span>00:00 – 23:00</span>
+                </div>
               </div>
               <div className="kepler-map">
                 <KeplerGl
