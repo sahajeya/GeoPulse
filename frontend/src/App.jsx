@@ -506,6 +506,16 @@ function GeoPulseDashboard() {
     return hourly.filter((row) => row.hourNumber === Number(selectedHour));
   }, [hourly, selectedHour]);
 
+  const mapHourMetrics = useMemo(() => {
+    const rows = h3Rows.filter((row) => Number(row.HOUR) === mapHour);
+
+    return {
+      activeCells: new Set(rows.map((row) => row.H3_INDEX).filter(Boolean)).size,
+      totalFootfall: rows.reduce((sum, row) => sum + (Number(row.FOOTFALL) || 0), 0),
+      totalPings: rows.reduce((sum, row) => sum + (Number(row.TOTAL_PINGS) || 0), 0),
+    };
+  }, [h3Rows, mapHour]);
+
   const peakHour = useMemo(() => {
     if (!hourly.length) return "--";
     return hourly.reduce((best, row) =>
@@ -906,6 +916,32 @@ function GeoPulseDashboard() {
               <div className="map-toolbar">
                 <div><span className="legend-dot gps-dot" /> GPS pings <span className="legend-dot h3-dot" /> H3 footfall</div>
                 <span className="small-tag">3D MAP VIEW</span>
+              </div>
+              <div className="map-hour-metrics metrics-grid">
+                <div className="metric-card">
+                  <div className="metric-top">
+                    <span>Active H3 Cells</span>
+                    <span className="metric-icon">⬡</span>
+                  </div>
+                  <div className="metric-value">{mapHourMetrics.activeCells.toLocaleString("en-IN")}</div>
+                  <div className="metric-detail">Active cells at {String(mapHour).padStart(2, "0")}:00</div>
+                </div>
+                <div className="metric-card">
+                  <div className="metric-top">
+                    <span>Total Footfall</span>
+                    <span className="metric-icon">♟</span>
+                  </div>
+                  <div className="metric-value">{mapHourMetrics.totalFootfall.toLocaleString("en-IN")}</div>
+                  <div className="metric-detail">Visitors during selected hour</div>
+                </div>
+                <div className="metric-card">
+                  <div className="metric-top">
+                    <span>Total GPS Pings</span>
+                    <span className="metric-icon">⌖</span>
+                  </div>
+                  <div className="metric-value">{mapHourMetrics.totalPings.toLocaleString("en-IN")}</div>
+                  <div className="metric-detail">GPS records during selected hour</div>
+                </div>
               </div>
               <div className="map-hour-controls">
                 <div className="map-hour-heading">

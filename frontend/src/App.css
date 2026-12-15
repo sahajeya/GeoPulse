@@ -231,3 +231,19 @@ tbody tr:hover { background: #19263a; }
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+
+/* Hourly map analytics */
+.map-hour-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 20px;
+}
+.map-hour-metrics .metric-card {
+  min-height: 92px;
+}
+@media (max-width: 600px) {
+  .map-hour-metrics {
+    grid-template-columns: 1fr;
+  }
+}
