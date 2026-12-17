@@ -516,6 +516,30 @@ function GeoPulseDashboard() {
     };
   }, [h3Rows, mapHour]);
 
+  const hourlyHotspots = useMemo(() => {
+    const rows = h3Rows.filter(
+      (row) => Number(row.HOUR) === mapHour && row.H3_INDEX
+    );
+
+    if (!rows.length) return [];
+
+    const averageFootfall =
+      rows.reduce((sum, row) => sum + (Number(row.FOOTFALL) || 0), 0) /
+      rows.length;
+
+    return rows
+      .filter((row) => Number(row.FOOTFALL) > averageFootfall)
+      .sort((a, b) => Number(b.FOOTFALL) - Number(a.FOOTFALL))
+      .slice(0, 5)
+      .map((row) => ({
+        id: row.H3_INDEX,
+        latitude: Number(row.LATITUDE),
+        longitude: Number(row.LONGITUDE),
+        footfall: Number(row.FOOTFALL) || 0,
+        pings: Number(row.TOTAL_PINGS) || 0,
+      }));
+  }, [h3Rows, mapHour]);
+
   const peakHour = useMemo(() => {
     if (!hourly.length) return "--";
     return hourly.reduce((best, row) =>
@@ -942,6 +966,38 @@ function GeoPulseDashboard() {
                   <div className="metric-value">{mapHourMetrics.totalPings.toLocaleString("en-IN")}</div>
                   <div className="metric-detail">GPS records during selected hour</div>
                 </div>
+              </div>
+              <div className="hotspot-panel">
+                <div className="hotspot-heading">
+                  <div>
+                    <h3>Hourly Footfall Hotspots</h3>
+                    <p>Top high-activity H3 locations at {String(mapHour).padStart(2, "0")}:00</p>
+                  </div>
+                  <span className="hotspot-count">{hourlyHotspots.length} HOTSPOTS</span>
+                </div>
+                {hourlyHotspots.length > 0 ? (
+                  <div className="hotspot-list">
+                    {hourlyHotspots.map((spot, index) => (
+                      <div className="hotspot-item" key={spot.id}>
+                        <div className="hotspot-rank">{index + 1}</div>
+                        <div className="hotspot-location">
+                          <strong>{spot.id}</strong>
+                          <span>{spot.latitude.toFixed(5)}, {spot.longitude.toFixed(5)}</span>
+                        </div>
+                        <div className="hotspot-stats">
+                          <strong>{spot.footfall.toLocaleString("en-IN")}</strong>
+                          <span>Footfall</span>
+                        </div>
+                        <div className="hotspot-stats">
+                          <strong>{spot.pings.toLocaleString("en-IN")}</strong>
+                          <span>GPS pings</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="hotspot-empty">No hotspot records available for this hour.</p>
+                )}
               </div>
               <div className="map-hour-controls">
                 <div className="map-hour-heading">
