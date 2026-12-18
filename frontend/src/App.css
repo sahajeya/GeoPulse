@@ -365,3 +365,57 @@ tbody tr:hover { background: #19263a; }
     padding-left: 2px;
   }
 }
+
+
+/* H3 Footfall Intensity Legend */
+.h3-intensity-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 12px 20px;
+  background: #101a2b;
+  border-bottom: 1px solid #29374d;
+}
+
+.intensity-legend-title {
+  color: #8291a9;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.intensity-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.intensity-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.intensity-dot.low {
+  background: #22C55E;
+}
+
+.intensity-dot.medium {
+  background: #F59E0B;
+}
+
+.intensity-dot.high {
+  background: #EF4444;
+}
+
+@media (max-width: 600px) {
+  .h3-intensity-legend {
+    gap: 12px;
+    padding: 12px;
+  }
+}

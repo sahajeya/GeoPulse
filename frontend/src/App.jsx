@@ -141,16 +141,13 @@ const geopulseMapConfig = {
             isVisible: true,
             visConfig: {
               colorRange: {
-                name: "Global Warming",
-                type: "sequential",
+                name: "Footfall Intensity",
+                type: "qualitative",
                 category: "Uber",
                 colors: [
-                  "#4C0035",
-                  "#880030",
-                  "#B72F15",
-                  "#D6610A",
-                  "#EF9100",
-                  "#FFC300",
+                  "#22C55E",
+                  "#F59E0B",
+                  "#EF4444",
                 ],
               },
               filled: true,
@@ -200,10 +197,10 @@ const geopulseMapConfig = {
           },
           visualChannels: {
             colorField: {
-              name: "FOOTFALL",
+              name: "INTENSITY",
               type: "integer",
             },
-            colorScale: "quantile",
+            colorScale: "ordinal",
             strokeColorField: null,
             strokeColorScale: "quantile",
             sizeField: null,
@@ -659,13 +656,34 @@ function GeoPulseDashboard() {
         cellMap.set(id, cell);
       });
 
-    const rows = Array.from(cellMap.values()).map((cell) => [
-      cell.H3_INDEX,
-      cell.latSum / cell.count,
-      cell.lonSum / cell.count,
-      cell.FOOTFALL,
-      cell.TOTAL_PINGS,
-    ]);
+    const cellValues = Array.from(cellMap.values());
+    const averageFootfall = cellValues.length
+      ? cellValues.reduce((sum, cell) => sum + cell.FOOTFALL, 0) / cellValues.length
+      : 0;
+
+    const topHotspotIds = new Set(
+      [...cellValues]
+        .sort((a, b) => b.FOOTFALL - a.FOOTFALL)
+        .slice(0, 5)
+        .map((cell) => cell.H3_INDEX)
+    );
+
+    const rows = cellValues.map((cell) => {
+      const intensity = topHotspotIds.has(cell.H3_INDEX)
+        ? 3
+        : cell.FOOTFALL > averageFootfall
+          ? 2
+          : 1;
+
+      return [
+        cell.H3_INDEX,
+        cell.latSum / cell.count,
+        cell.lonSum / cell.count,
+        cell.FOOTFALL,
+        cell.TOTAL_PINGS,
+        intensity,
+      ];
+    });
 
     console.log(`GeoPulse H3 cells for hour ${mapHour}:`, rows.length);
 
@@ -683,6 +701,7 @@ function GeoPulseDashboard() {
               { name: "LONGITUDE", type: "real" },
               { name: "FOOTFALL", type: "integer" },
               { name: "TOTAL_PINGS", type: "integer" },
+              { name: "INTENSITY", type: "integer" },
             ],
             rows,
           },
@@ -1034,6 +1053,21 @@ function GeoPulseDashboard() {
                     Reset
                   </button>
                   <span>00:00 – 23:00</span>
+                </div>
+              </div>
+              <div className="h3-intensity-legend">
+                <span className="intensity-legend-title">FOOTFALL INTENSITY</span>
+                <div className="intensity-legend-item">
+                  <span className="intensity-dot low"></span>
+                  <span>LOW</span>
+                </div>
+                <div className="intensity-legend-item">
+                  <span className="intensity-dot medium"></span>
+                  <span>MEDIUM</span>
+                </div>
+                <div className="intensity-legend-item">
+                  <span className="intensity-dot high"></span>
+                  <span>HIGH</span>
                 </div>
               </div>
               <div className="kepler-map">
