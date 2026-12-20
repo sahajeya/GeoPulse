@@ -443,6 +443,7 @@ function GeoPulseDashboard() {
   const [h3Count, setH3Count] = useState(351);
   const [h3Rows, setH3Rows] = useState([]);
   const [mapHour, setMapHour] = useState(0);
+  const [minFootfall, setMinFootfall] = useState(1);
   const [isMapPlaying, setIsMapPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedHour, setSelectedHour] = useState("all");
@@ -668,22 +669,24 @@ function GeoPulseDashboard() {
         .map((cell) => cell.H3_INDEX)
     );
 
-    const rows = cellValues.map((cell) => {
-      const intensity = topHotspotIds.has(cell.H3_INDEX)
-        ? 3
-        : cell.FOOTFALL > averageFootfall
-          ? 2
-          : 1;
+    const rows = cellValues
+      .filter((cell) => cell.FOOTFALL >= minFootfall)
+      .map((cell) => {
+        const intensity = topHotspotIds.has(cell.H3_INDEX)
+          ? 3
+          : cell.FOOTFALL > averageFootfall
+            ? 2
+            : 1;
 
-      return [
-        cell.H3_INDEX,
-        cell.latSum / cell.count,
-        cell.lonSum / cell.count,
-        cell.FOOTFALL,
-        cell.TOTAL_PINGS,
-        intensity,
-      ];
-    });
+        return [
+          cell.H3_INDEX,
+          cell.latSum / cell.count,
+          cell.lonSum / cell.count,
+          cell.FOOTFALL,
+          cell.TOTAL_PINGS,
+          intensity,
+        ];
+      });
 
     console.log(`GeoPulse H3 cells for hour ${mapHour}:`, rows.length);
 
@@ -710,7 +713,7 @@ function GeoPulseDashboard() {
         config: parsedGeoPulseConfig,
       })
     );
-  }, [h3Rows, mapHour]);
+  }, [h3Rows, mapHour, minFootfall]);
 
   useEffect(() => {
     if (!isMapPlaying || !h3Rows.length) return;
@@ -1053,6 +1056,29 @@ function GeoPulseDashboard() {
                     Reset
                   </button>
                   <span>00:00 – 23:00</span>
+                </div>
+              </div>
+              <div className="footfall-filter">
+                <div className="footfall-filter-heading">
+                  <span>MINIMUM FOOTFALL FILTER</span>
+                  <strong>{minFootfall} visitors</strong>
+                </div>
+                <input
+                  className="footfall-filter-slider"
+                  type="range"
+                  min="1"
+                  max="24"
+                  step="1"
+                  value={minFootfall}
+                  onChange={(event) => setMinFootfall(Number(event.target.value))}
+                  aria-label="Minimum footfall filter"
+                />
+                <div className="footfall-filter-range">
+                  <span>Show all cells (1)</span>
+                  <button type="button" onClick={() => setMinFootfall(1)}>
+                    Reset filter
+                  </button>
+                  <span>High activity (24)</span>
                 </div>
               </div>
               <div className="h3-intensity-legend">
