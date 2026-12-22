@@ -39,6 +39,7 @@ def health():
     datasets = [
         "mobile_gps_pings.csv",
         "h3_footfall.csv",
+        "store_wise_h3_footfall.csv",
         "store_cannibalization.csv",
     ]
 
@@ -134,6 +135,22 @@ def gps_pings(
 @app.get("/api/h3-footfall")
 def h3_footfall():
     rows = read_csv("h3_footfall.csv")
+
+    return [
+        {
+            **row,
+            "HOUR": int(to_number(row.get("HOUR"))),
+            "LATITUDE": to_number(row.get("LATITUDE")),
+            "LONGITUDE": to_number(row.get("LONGITUDE")),
+            "FOOTFALL": int(to_number(row.get("FOOTFALL"))),
+            "TOTAL_PINGS": int(to_number(row.get("TOTAL_PINGS"))),
+        }
+        for row in rows
+    ]
+
+@app.get("/api/store-wise-h3-footfall")
+def store_wise_h3_footfall():
+    rows = read_csv("store_wise_h3_footfall.csv")
 
     return [
         {

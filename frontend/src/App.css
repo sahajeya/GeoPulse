@@ -485,3 +485,48 @@ tbody tr:hover { background: #19263a; }
     font-size: 9px;
   }
 }
+
+
+/* Store-wise H3 Map Filter */
+.store-map-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 20px;
+  background: #131f32;
+  border-bottom: 1px solid #29374d;
+}
+
+.store-map-filter label {
+  color: #8291a9;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.store-map-filter select {
+  width: 100%;
+  max-width: 360px;
+  padding: 10px 12px;
+  border: 1px solid #465475;
+  border-radius: 6px;
+  background: #202d45;
+  color: #e8eaff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.store-map-filter select:focus {
+  outline: 1px solid #9a7bff;
+  border-color: #9a7bff;
+}
+
+@media (max-width: 600px) {
+  .store-map-filter {
+    padding: 12px;
+  }
+
+  .store-map-filter select {
+    max-width: 100%;
+  }
+}

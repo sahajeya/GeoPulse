@@ -442,6 +442,11 @@ function GeoPulseDashboard() {
   const [deviceCount, setDeviceCount] = useState(1000);
   const [h3Count, setH3Count] = useState(351);
   const [h3Rows, setH3Rows] = useState([]);
+  const [storeWiseH3Rows, setStoreWiseH3Rows] = useState([]);
+  const [selectedStore, setSelectedStore] = useState("all");
+  const activeH3Rows = selectedStore === "all"
+    ? h3Rows
+    : storeWiseH3Rows.filter((row) => row.StoreID === selectedStore);
   const [mapHour, setMapHour] = useState(0);
   const [minFootfall, setMinFootfall] = useState(1);
   const [isMapPlaying, setIsMapPlaying] = useState(false);
@@ -505,17 +510,17 @@ function GeoPulseDashboard() {
   }, [hourly, selectedHour]);
 
   const mapHourMetrics = useMemo(() => {
-    const rows = h3Rows.filter((row) => Number(row.HOUR) === mapHour);
+    const rows = activeH3Rows.filter((row) => Number(row.HOUR) === mapHour);
 
     return {
       activeCells: new Set(rows.map((row) => row.H3_INDEX).filter(Boolean)).size,
       totalFootfall: rows.reduce((sum, row) => sum + (Number(row.FOOTFALL) || 0), 0),
       totalPings: rows.reduce((sum, row) => sum + (Number(row.TOTAL_PINGS) || 0), 0),
     };
-  }, [h3Rows, mapHour]);
+  }, [activeH3Rows, mapHour]);
 
   const hourlyHotspots = useMemo(() => {
-    const rows = h3Rows.filter(
+    const rows = activeH3Rows.filter(
       (row) => Number(row.HOUR) === mapHour && row.H3_INDEX
     );
 
@@ -536,7 +541,7 @@ function GeoPulseDashboard() {
         footfall: Number(row.FOOTFALL) || 0,
         pings: Number(row.TOTAL_PINGS) || 0,
       }));
-  }, [h3Rows, mapHour]);
+  }, [activeH3Rows, mapHour]);
 
   const peakHour = useMemo(() => {
     if (!hourly.length) return "--";
@@ -630,11 +635,38 @@ function GeoPulseDashboard() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+
+    async function loadStoreWiseH3Data() {
+      try {
+        const response = await fetch("/api/store-wise-h3-footfall");
+        if (!response.ok) {
+          throw new Error(`Store-wise H3 API failed: ${response.status}`);
+        }
+
+        const rows = await response.json();
+        if (active) {
+          setStoreWiseH3Rows(rows);
+          console.log("GeoPulse store-wise H3 records:", rows.length);
+        }
+      } catch (error) {
+        console.error("Store-wise H3 API loading failed:", error);
+        if (active) {
+          setDataError("Store-wise H3 data could not be loaded from the backend API.");
+        }
+      }
+    }
+
+    loadStoreWiseH3Data();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     if (!h3Rows.length) return;
 
     const cellMap = new Map();
 
-    h3Rows
+    activeH3Rows
       .filter((row) => Number(row.HOUR) === mapHour)
       .forEach((row) => {
         const id = row.H3_INDEX;
@@ -713,10 +745,10 @@ function GeoPulseDashboard() {
         config: parsedGeoPulseConfig,
       })
     );
-  }, [h3Rows, mapHour, minFootfall]);
+  }, [activeH3Rows, mapHour, minFootfall]);
 
   useEffect(() => {
-    if (!isMapPlaying || !h3Rows.length) return;
+    if (!isMapPlaying || !activeH3Rows.length) return;
 
     const timer = setInterval(() => {
       setMapHour((current) => {
@@ -729,7 +761,7 @@ function GeoPulseDashboard() {
     }, 1200);
 
     return () => clearInterval(timer);
-  }, [isMapPlaying, h3Rows.length]);
+  }, [isMapPlaying, activeH3Rows.length]);
 
   return (
     <div className="app">
@@ -1020,6 +1052,26 @@ function GeoPulseDashboard() {
                 ) : (
                   <p className="hotspot-empty">No hotspot records available for this hour.</p>
                 )}
+              </div>
+              <div className="store-map-filter">
+                <label htmlFor="store-map-select">FILTER BY STORE</label>
+                <select
+                  id="store-map-select"
+                  value={selectedStore}
+                  onChange={(event) => {
+                    setIsMapPlaying(false);
+                    setMapHour(0);
+                    setMinFootfall(1);
+                    setSelectedStore(event.target.value);
+                  }}
+                >
+                  <option value="all">All Stores — Full City View</option>
+                  <option value="STORE001">City Center Store</option>
+                  <option value="STORE002">North Zone Store</option>
+                  <option value="STORE003">East Zone Store</option>
+                  <option value="STORE004">South Zone Store</option>
+                  <option value="STORE005">West Zone Store</option>
+                </select>
               </div>
               <div className="map-hour-controls">
                 <div className="map-hour-heading">
