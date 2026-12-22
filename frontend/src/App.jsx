@@ -128,6 +128,50 @@ const geopulseMapConfig = {
         },
 
         {
+          id: "movement-arcs-layer",
+          type: "arc",
+          config: {
+            dataId: "movement_arcs",
+            columnMode: "points",
+            label: "Simulated Movement Arcs",
+            color: [245, 158, 11],
+            highlightColor: [255, 255, 255, 255],
+            columns: {
+              lat0: "SourceLatitude",
+              lng0: "SourceLongitude",
+              lat1: "TargetLatitude",
+              lng1: "TargetLongitude",
+            },
+            isVisible: true,
+            visConfig: {
+              opacity: 0.8,
+              thickness: 2,
+              colorRange: {
+                name: "Movement Amber",
+                type: "sequential",
+                category: "Uber",
+                colors: ["#FDE68A", "#F59E0B", "#B45309"],
+              },
+              sizeRange: [0, 10],
+              targetColor: [255, 255, 255],
+              targetArrowEnabled: true,
+              targetArrowShape: "chevron",
+              targetArrowSize: 12,
+            },
+            hidden: false,
+            textLabel: [],
+          },
+          visualChannels: {
+            colorField: null,
+            colorScale: "quantile",
+            sizeField: null,
+            sizeScale: "linear",
+            targetColorField: null,
+            targetColorScale: "quantile",
+          },
+        },
+
+        {
           id: "h3-footfall-layer",
           type: "hexagonId",
           config: {
@@ -439,6 +483,9 @@ function GeoPulseDashboard() {
   const [storeFootfall, setStoreFootfall] = useState([]);
   const [cannibalization, setCannibalization] = useState([]);
   const [gpsCount, setGpsCount] = useState(100000);
+  const [movementArcCount, setMovementArcCount] = useState(0);
+  const [mapConfigInitialized, setMapConfigInitialized] = useState(false);
+  const [movementArcRows, setMovementArcRows] = useState([]);
   const [deviceCount, setDeviceCount] = useState(1000);
   const [h3Count, setH3Count] = useState(351);
   const [h3Rows, setH3Rows] = useState([]);
@@ -662,6 +709,81 @@ function GeoPulseDashboard() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+
+    async function loadMovementArcs() {
+      try {
+        const response = await fetch("/api/movement-arcs");
+        if (!response.ok) {
+          throw new Error(`Movement Arc API failed: ${response.status}`);
+        }
+
+        const arcRows = await response.json();
+        if (!active) return;
+
+        const rows = arcRows.map((row) => [
+          row.RouteID,
+          Number(row.SourceLatitude),
+          Number(row.SourceLongitude),
+          Number(row.TargetLatitude),
+          Number(row.TargetLongitude),
+          row.StoreID,
+          row.StoreName,
+          Number(row.DistanceKM),
+          Number(row.DurationMinutes),
+          "SIMULATED",
+        ]);
+
+        setMovementArcCount(rows.length);
+        setMovementArcRows(rows);
+
+        console.log("GeoPulse simulated movement routes:", rows.length);
+      } catch (error) {
+        console.error("Movement Arc API loading failed:", error);
+        if (active) {
+          setDataError("Simulated movement routes could not be loaded from the backend API.");
+        }
+      }
+    }
+
+    loadMovementArcs();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!mapConfigInitialized || !movementArcRows.length) return;
+
+    store.dispatch(
+      addDataToMap({
+        datasets: {
+          info: {
+            label: "GeoPulse Simulated Movement Arcs",
+            id: "movement_arcs",
+          },
+          data: {
+            fields: [
+              { name: "RouteID", type: "string" },
+              { name: "SourceLatitude", type: "real" },
+              { name: "SourceLongitude", type: "real" },
+              { name: "TargetLatitude", type: "real" },
+              { name: "TargetLongitude", type: "real" },
+              { name: "StoreID", type: "string" },
+              { name: "StoreName", type: "string" },
+              { name: "DistanceKM", type: "real" },
+              { name: "DurationMinutes", type: "real" },
+              { name: "MovementType", type: "string" },
+            ],
+            rows: movementArcRows,
+          },
+        },
+        options: { centerMap: false, readOnly: false },
+      })
+    );
+
+    console.log("GeoPulse movement arcs added to Kepler:", movementArcRows.length);
+  }, [mapConfigInitialized, movementArcRows]);
+
+  useEffect(() => {
     if (!h3Rows.length) return;
 
     const cellMap = new Map();
@@ -742,10 +864,14 @@ function GeoPulseDashboard() {
           },
         },
         options: { centerMap: false, readOnly: false },
-        config: parsedGeoPulseConfig,
+        ...(mapConfigInitialized ? {} : { config: parsedGeoPulseConfig }),
       })
     );
-  }, [activeH3Rows, mapHour, minFootfall]);
+
+    if (!mapConfigInitialized) {
+      setMapConfigInitialized(true);
+    }
+  }, [activeH3Rows, mapHour, minFootfall, mapConfigInitialized]);
 
   useEffect(() => {
     if (!isMapPlaying || !activeH3Rows.length) return;
@@ -988,11 +1114,15 @@ function GeoPulseDashboard() {
             <SectionTitle
               eyebrow="SPATIAL EXPLORATION"
               title="Interactive geospatial map"
-              description="Explore anonymized GPS points and 3D H3 footfall hexagons."
+              description="Explore anonymized GPS pings, simulated movement routes and 3D H3 footfall hexagons."
             />
             <article className="panel map-panel">
               <div className="map-toolbar">
-                <div><span className="legend-dot gps-dot" /> GPS pings <span className="legend-dot h3-dot" /> H3 footfall</div>
+                <div>
+                  <span className="legend-dot gps-dot" /> GPS pings
+                  <span className="legend-dot h3-dot" /> H3 footfall
+                  <span className="legend-dot arc-dot" /> Simulated routes ({movementArcCount})
+                </div>
                 <span className="small-tag">3D MAP VIEW</span>
               </div>
               <div className="map-hour-metrics metrics-grid">

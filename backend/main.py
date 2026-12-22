@@ -41,6 +41,7 @@ def health():
         "h3_footfall.csv",
         "store_wise_h3_footfall.csv",
         "store_cannibalization.csv",
+        "simulated_movement_arcs.csv",
     ]
 
     return {
@@ -104,6 +105,26 @@ def cannibalization():
         key=lambda item: item["percentage"],
         reverse=True,
     )
+
+
+
+@app.get("/api/movement-arcs")
+def movement_arcs():
+    rows = read_csv("simulated_movement_arcs.csv")
+
+    return [
+        {
+            **row,
+            "SourceLatitude": to_number(row.get("SourceLatitude")),
+            "SourceLongitude": to_number(row.get("SourceLongitude")),
+            "TargetLatitude": to_number(row.get("TargetLatitude")),
+            "TargetLongitude": to_number(row.get("TargetLongitude")),
+            "DistanceKM": to_number(row.get("DistanceKM")),
+            "DurationMinutes": to_number(row.get("DurationMinutes")),
+            "MovementType": "SIMULATED",
+        }
+        for row in rows
+    ]
 
 
 @app.get("/api/gps-pings")
