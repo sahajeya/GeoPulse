@@ -1,3 +1,4 @@
+import math
 import csv
 from pathlib import Path
 from typing import Any
@@ -204,3 +205,132 @@ def store_wise_h3_footfall():
         }
         for row in rows
     ]
+
+
+def calculate_distance_m(lat1, lon1, lat2, lon2):
+    """Calculate approximate great-circle distance in metres."""
+    earth_radius = 6371000
+
+    lat1_rad = math.radians(lat1)
+    lat2_rad = math.radians(lat2)
+    delta_lat = math.radians(lat2 - lat1)
+    delta_lon = math.radians(lon2 - lon1)
+
+    a = (
+        math.sin(delta_lat / 2) ** 2
+        + math.cos(lat1_rad)
+        * math.cos(lat2_rad)
+        * math.sin(delta_lon / 2) ** 2
+    )
+
+    return earth_radius * 2 * math.atan2(
+        math.sqrt(a),
+        math.sqrt(1 - a),
+    )
+
+
+@app.get("/api/store-location-impact")
+def store_location_impact(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    radius_m: int = Query(default=500, ge=100, le=2000),
+):
+    gps_rows = read_csv("mobile_gps_pings.csv")
+
+    stores_file = BASE_DIR / "data" / "reference" / "stores.csv"
+
+    if not stores_file.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Store reference dataset not found.",
+        )
+
+    with stores_file.open(
+        "r", newline="", encoding="utf-8-sig"
+    ) as file:
+        stores = list(csv.DictReader(file))
+
+    candidate_devices = set()
+    store_devices = {store["StoreID"]: set() for store in stores}
+
+    for row in gps_rows:
+        device_id = row.get("DeviceID", "").strip()
+
+        if not device_id:
+            continue
+
+        gps_lat = to_number(row.get("Latitude"), float("nan"))
+        gps_lon = to_number(row.get("Longitude"), float("nan"))
+
+        if not math.isfinite(gps_lat) or not math.isfinite(gps_lon):
+            continue
+
+        candidate_distance = calculate_distance_m(
+            latitude, longitude, gps_lat, gps_lon
+        )
+
+        if candidate_distance <= radius_m:
+            candidate_devices.add(device_id)
+
+        for store in stores:
+            store_distance = calculate_distance_m(
+                to_number(store["Latitude"]),
+                to_number(store["Longitude"]),
+                gps_lat,
+                gps_lon,
+            )
+
+            if store_distance <= radius_m:
+                store_devices[store["StoreID"]].add(device_id)
+
+    comparisons = []
+
+    for store in stores:
+        store_id = store["StoreID"]
+        existing_devices = store_devices[store_id]
+
+        shared_devices = candidate_devices & existing_devices
+        union_count = len(candidate_devices | existing_devices)
+
+        overlap_percentage = (
+            len(shared_devices) / union_count * 100
+            if union_count else 0
+        )
+
+        candidate_overlap_percentage = (
+            len(shared_devices) / len(candidate_devices) * 100
+            if candidate_devices else 0
+        )
+
+        comparisons.append({
+            "store_id": store_id,
+            "store_name": store["StoreName"],
+            "existing_visitors": len(existing_devices),
+            "shared_visitors": len(shared_devices),
+            "overlap_percentage": round(overlap_percentage, 2),
+            "candidate_overlap_percentage": round(
+                candidate_overlap_percentage, 2
+            ),
+        })
+
+    comparisons.sort(
+        key=lambda item: item["overlap_percentage"],
+        reverse=True,
+    )
+
+    return {
+        "status": "ESTIMATED",
+        "method": "GPS device presence within circular catchments",
+        "candidate": {
+            "latitude": latitude,
+            "longitude": longitude,
+            "radius_m": radius_m,
+            "estimated_unique_visitors": len(candidate_devices),
+        },
+        "existing_store_count": len(stores),
+        "comparisons": comparisons,
+        "note": (
+            "GPS presence is an estimated mobility signal, "
+            "not proof of an actual store visit or future sales."
+        ),
+    }

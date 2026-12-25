@@ -457,6 +457,7 @@ const parsedGeoPulseConfig =
 const COLORS = ["#7c6cff", "#21c7a8", "#f6ad55", "#ec6b91", "#45a4e8"];
 
 function MetricCard({ label, value, detail, icon }) {
+
   return (
     <article className="metric-card">
       <div className="metric-top">
@@ -504,6 +505,14 @@ function GeoPulseDashboard() {
   const [loading, setLoading] = useState(true);
   const [selectedHour, setSelectedHour] = useState("all");
   const [dataError, setDataError] = useState("");
+  // Store Location Impact Simulator
+  const [candidateLatitude, setCandidateLatitude] = useState("11.025");
+  const [candidateLongitude, setCandidateLongitude] = useState("76.985");
+  const [candidateRadius, setCandidateRadius] = useState("500");
+  const [impactResult, setImpactResult] = useState(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState("");
+
 
   useEffect(() => {
     let active = true;
@@ -924,6 +933,41 @@ function GeoPulseDashboard() {
     return () => clearInterval(timer);
   }, [isMapPlaying, activeH3Rows.length]);
 
+  async function runImpactSimulation(event) {
+    event.preventDefault();
+    setImpactLoading(true);
+    setImpactError("");
+    setImpactResult(null);
+
+    try {
+      const params = new URLSearchParams({
+        latitude: candidateLatitude,
+        longitude: candidateLongitude,
+        radius_m: candidateRadius,
+      });
+
+      const response = await fetch(
+        `/api/store-location-impact?${params}`
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Store location simulation failed."
+        );
+      }
+
+      setImpactResult(data);
+    } catch (error) {
+      setImpactError(
+        error.message || "Unable to calculate location impact."
+      );
+    } finally {
+      setImpactLoading(false);
+    }
+  }
+
   return (
     <div className="app">
       <aside className="sidebar">
@@ -940,6 +984,7 @@ function GeoPulseDashboard() {
         <a className="side-link" href="#footfall">◷ <span>Footfall Analytics</span></a>
         <a className="side-link" href="#map">⌖ <span>Geospatial Map</span></a>
         <a className="side-link" href="#cannibalization">⇄ <span>Store Overlap</span></a>
+        <a className="side-link" href="#location-impact">⌖ <span>Location Simulator</span></a>
         <a className="side-link" href="#pipeline">⌘ <span>Pipeline Health</span></a>
 
         <div className="sidebar-bottom">
@@ -1157,6 +1202,157 @@ function GeoPulseDashboard() {
                   </tbody>
                 </table>
               </div>
+            </article>
+          </section>
+
+
+          <section className="section-block" id="location-impact">
+            <SectionTitle
+              eyebrow="LOCATION PLANNING"
+              title="Store Location Impact Simulator"
+              description="Evaluate a candidate store location against existing store catchments."
+            />
+
+            <article className="panel impact-panel">
+              <div className="panel-heading">
+                <div>
+                  <h3>Candidate location details</h3>
+                  <p>Enter coordinates to estimate nearby device presence.</p>
+                </div>
+                <span className="small-tag">500M CATCHMENT</span>
+              </div>
+
+              <form className="impact-form" onSubmit={runImpactSimulation}>
+                <label>
+                  Latitude
+                  <input
+                    type="number"
+                    step="any"
+                    min="-90"
+                    max="90"
+                    required
+                    value={candidateLatitude}
+                    onChange={(event) => setCandidateLatitude(event.target.value)}
+                    placeholder="e.g. 11.025"
+                  />
+                </label>
+
+                <label>
+                  Longitude
+                  <input
+                    type="number"
+                    step="any"
+                    min="-180"
+                    max="180"
+                    required
+                    value={candidateLongitude}
+                    onChange={(event) => setCandidateLongitude(event.target.value)}
+                    placeholder="e.g. 76.985"
+                  />
+                </label>
+
+                <label>
+                  Catchment radius (metres)
+                  <input
+                    type="number"
+                    min="100"
+                    max="2000"
+                    step="50"
+                    required
+                    value={candidateRadius}
+                    onChange={(event) => setCandidateRadius(event.target.value)}
+                  />
+                </label>
+
+                <button
+                  className="impact-submit"
+                  type="submit"
+                  disabled={impactLoading}
+                >
+                  {impactLoading ? "Analyzing..." : "Analyze Location"}
+                </button>
+              </form>
+
+              {impactError && (
+                <div className="error-banner">{impactError}</div>
+              )}
+
+              {impactResult && (
+                <div className="impact-results">
+                  <div className="impact-result-heading">
+                    <div>
+                      <span className="eyebrow">SIMULATION RESULT</span>
+                      <h3>Candidate site analysis</h3>
+                    </div>
+                    <span className="small-tag">{impactResult.status}</span>
+                  </div>
+
+                  <div className="metrics-grid impact-metrics">
+                    <MetricCard
+                      label="Estimated Unique Visitors"
+                      value={impactResult.candidate.estimated_unique_visitors.toLocaleString("en-IN")}
+                      detail="Distinct devices within candidate catchment"
+                      icon="◉"
+                    />
+                    <MetricCard
+                      label="Catchment Radius"
+                      value={`${impactResult.candidate.radius_m} m`}
+                      detail="Candidate site coverage"
+                      icon="⌖"
+                    />
+                    <MetricCard
+                      label="Stores Compared"
+                      value={impactResult.existing_store_count}
+                      detail="Existing retail locations"
+                      icon="⌂"
+                    />
+                  </div>
+
+                  <div className="panel-heading impact-table-heading">
+                    <div>
+                      <h3>Existing store overlap comparison</h3>
+                      <p>Ranked by Jaccard overlap percentage.</p>
+                    </div>
+                  </div>
+
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Existing Store</th>
+                          <th>Existing Visitors</th>
+                          <th>Shared Visitors</th>
+                          <th>Candidate Overlap</th>
+                          <th>Jaccard Overlap</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {impactResult.comparisons.map((row) => (
+                          <tr key={row.store_id}>
+                            <td>{row.store_name}</td>
+                            <td>{row.existing_visitors}</td>
+                            <td>{row.shared_visitors}</td>
+                            <td>
+                              <span className="percentage-pill">
+                                {row.candidate_overlap_percentage.toFixed(2)}%
+                              </span>
+                            </td>
+                            <td>
+                              <span className="percentage-pill">
+                                {row.overlap_percentage.toFixed(2)}%
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <p className="impact-disclaimer">
+                    <strong>Method:</strong> {impactResult.method}. {impactResult.note}
+                  </p>
+                </div>
+              )}
             </article>
           </section>
 
