@@ -480,6 +480,7 @@ function SectionTitle({ eyebrow, title, description }) {
 
 function GeoPulseDashboard() {
   const [hourly, setHourly] = useState([]);
+  const [hourlyMode, setHourlyMode] = useState("original");
   const [storeFootfall, setStoreFootfall] = useState([]);
   const [cannibalization, setCannibalization] = useState([]);
   const [gpsCount, setGpsCount] = useState(100000);
@@ -507,7 +508,6 @@ function GeoPulseDashboard() {
     async function loadDashboardData() {
       try {
         const endpoints = [
-          "/api/hourly-footfall",
           "/api/cannibalization",
           "/api/store-footfall",
         ];
@@ -524,9 +524,8 @@ function GeoPulseDashboard() {
 
         if (!active) return;
 
-        const [hourlyRows, cannibalizationRows, storeRows] = responses;
+        const [cannibalizationRows, storeRows] = responses;
 
-        setHourly(hourlyRows);
         setCannibalization(cannibalizationRows);
         setStoreFootfall(storeRows);
         setLoading(false);
@@ -545,6 +544,39 @@ function GeoPulseDashboard() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadHourlyData() {
+      const endpoint = hourlyMode === "simulated"
+        ? "/api/hourly-footfall-simulated"
+        : "/api/hourly-footfall";
+
+      try {
+        const response = await fetch(endpoint);
+        if (!response.ok) {
+          throw new Error(`Hourly API failed: ${response.status}`);
+        }
+
+        const rows = await response.json();
+        if (active) {
+          setHourly(rows);
+        }
+      } catch (error) {
+        console.error("Hourly data loading failed:", error);
+        if (active) {
+          setDataError("Hourly footfall data could not be loaded.");
+        }
+      }
+    }
+
+    loadHourlyData();
+
+    return () => {
+      active = false;
+    };
+  }, [hourlyMode]);
 
   const totalHourlyFootfall = useMemo(
     () => hourly.reduce((sum, row) => sum + row.footfall, 0),
@@ -955,8 +987,23 @@ function GeoPulseDashboard() {
                 <div className="panel-heading">
                   <div>
                     <h3>Hourly footfall activity</h3>
-                    <p>24-hour visitor distribution</p>
+                    <p>
+                      {hourlyMode === "simulated"
+                        ? "Simulated morning and evening peak-hour scenario"
+                        : "24-hour visitor distribution from original dataset"}
+                    </p>
                   </div>
+                  <select
+                    value={hourlyMode}
+                    onChange={(event) => {
+                      setHourlyMode(event.target.value);
+                      setSelectedHour("all");
+                    }}
+                    aria-label="Hourly footfall data mode"
+                  >
+                    <option value="original">Original Data</option>
+                    <option value="simulated">Simulated Peak Data</option>
+                  </select>
                   <select value={selectedHour} onChange={(event) => setSelectedHour(event.target.value)}>
                     <option value="all">All 24 hours</option>
                     {hourly.map((row) => (

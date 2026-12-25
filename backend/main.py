@@ -88,6 +88,26 @@ def hourly_footfall():
     ]
 
 
+@app.get("/api/hourly-footfall-simulated")
+def hourly_footfall_simulated():
+    rows = read_csv("h3_footfall_peak_simulated.csv")
+    hour_map = {hour: 0 for hour in range(24)}
+
+    for row in rows:
+        hour = int(to_number(row.get("HOUR"), -1))
+        if 0 <= hour <= 23:
+            hour_map[hour] += to_number(row.get("FOOTFALL"))
+
+    return [
+        {
+            "hour": f"{hour:02d}:00",
+            "hourNumber": hour,
+            "footfall": hour_map[hour],
+        }
+        for hour in range(24)
+    ]
+
+
 @app.get("/api/cannibalization")
 def cannibalization():
     rows = read_csv("store_cannibalization.csv")
