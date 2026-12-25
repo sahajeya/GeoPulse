@@ -247,7 +247,10 @@ const geopulseMapConfig = {
             colorScale: "ordinal",
             strokeColorField: null,
             strokeColorScale: "quantile",
-            sizeField: null,
+            sizeField: {
+              name: "FOOTFALL",
+              type: "integer",
+            },
             sizeScale: "linear",
             coverageField: null,
             coverageScale: "linear",
