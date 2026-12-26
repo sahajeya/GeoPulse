@@ -9,7 +9,7 @@ import KeplerGl from "@kepler.gl/components";
 import keplerGlReducer, {
   enhanceReduxMiddleware,
 } from "@kepler.gl/reducers";
-import { addDataToMap } from "@kepler.gl/actions";
+import { addDataToMap, addLayer, layerTypeChange, layerConfigChange } from "@kepler.gl/actions";
 import { KeplerGlSchema } from "@kepler.gl/schemas";
 import {
   ResponsiveContainer,
@@ -449,6 +449,34 @@ const geopulseMapConfig = {
   },
 };
 
+const createImpactPointLayer = (id, dataId, label, color, radius) => {
+  const layer = JSON.parse(
+    JSON.stringify(geopulseMapConfig.config.visState.layers[0])
+  );
+
+  layer.id = id;
+  layer.config.dataId = dataId;
+  layer.config.label = label;
+  layer.config.color = color;
+  layer.config.visConfig.radius = radius;
+  layer.config.visConfig.fixedRadius = true;
+  layer.config.visConfig.opacity = 1;
+  layer.config.visConfig.outline = true;
+  layer.config.visConfig.thickness = 2;
+
+  return layer;
+};
+
+
+  createImpactPointLayer(
+    "candidate-location-layer",
+    "impact_candidate",
+    "Candidate Location",
+    [239, 68, 68],
+    18
+  )
+;
+
 const parsedGeoPulseConfig =
   KeplerGlSchema.parseSavedConfig(geopulseMapConfig);
 
@@ -826,6 +854,266 @@ function GeoPulseDashboard() {
 
     console.log("GeoPulse movement arcs added to Kepler:", movementArcRows.length);
   }, [mapConfigInitialized, movementArcRows]);
+
+  useEffect(() => {
+    if (!mapConfigInitialized || !impactResult) return;
+
+    const candidate = impactResult.candidate;
+
+    const candidateRows = [[
+      Number(candidate.latitude),
+      Number(candidate.longitude),
+      "Candidate Location",
+    ]];
+
+    // Generate a true geographic catchment circle around the candidate.
+    const centerLat = Number(candidate.latitude);
+    const centerLng = Number(candidate.longitude);
+    const radiusMeters = Number(candidateRadius);
+    const earthRadius = 6371008.8;
+    const angularDistance = radiusMeters / earthRadius;
+    const lat1 = centerLat * Math.PI / 180;
+    const lng1 = centerLng * Math.PI / 180;
+
+    const circleRing = [];
+
+    for (let i = 0; i <= 64; i++) {
+      const bearing = (2 * Math.PI * i) / 64;
+
+      const lat2 = Math.asin(
+        Math.sin(lat1) * Math.cos(angularDistance) +
+        Math.cos(lat1) * Math.sin(angularDistance) * Math.cos(bearing)
+      );
+
+      const lng2 = lng1 + Math.atan2(
+        Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(lat1),
+        Math.cos(angularDistance) - Math.sin(lat1) * Math.sin(lat2)
+      );
+
+      circleRing.push([
+        lng2 * 180 / Math.PI,
+        lat2 * 180 / Math.PI,
+      ]);
+    }
+
+    const catchmentFeature = {
+      type: "Feature",
+      properties: {
+        name: "Candidate Catchment",
+        radius_m: radiusMeters,
+      },
+      geometry: {
+        type: "Polygon",
+        coordinates: [circleRing],
+      },
+    };
+
+    const catchmentRows = [[catchmentFeature]];
+
+    const storeRows = impactResult.comparisons
+      .filter((row) =>
+        Number.isFinite(Number(row.latitude)) &&
+        Number.isFinite(Number(row.longitude))
+      )
+      .map((row) => [
+        Number(row.latitude),
+        Number(row.longitude),
+        row.store_id,
+        row.store_name,
+      ]);
+
+    let unsubscribe = null;
+    let completed = false;
+
+    const configureImpactLayers = () => {
+      if (completed) return;
+
+      const mapState = store.getState().keplerGl?.["geopulse-map"];
+      const visState = mapState?.visState;
+
+      if (!visState) return;
+
+      const datasets = visState.datasets || {};
+      const layers = visState.layers || [];
+
+      const storesLayer = layers.find(
+        (layer) =>
+          layer.config.dataId === "impact_stores" &&
+          layer.type === "point"
+      );
+
+      const candidateLayer = layers.find(
+        (layer) =>
+          layer.config.dataId === "impact_candidate" &&
+          layer.type === "point"
+      );
+
+      const catchmentLayer = layers.find(
+        (layer) =>
+          layer.config.dataId === "impact_catchment" &&
+          layer.type === "geojson"
+      );
+
+      if (
+        !datasets.impact_stores ||
+        !datasets.impact_candidate ||
+        !storesLayer ||
+        !candidateLayer ||
+        !catchmentLayer
+      ) {
+        return;
+      }
+
+      completed = true;
+
+      if (unsubscribe) {
+        unsubscribe();
+        unsubscribe = null;
+      }
+
+      store.dispatch(
+        layerConfigChange(storesLayer, {
+          label: "Existing Stores",
+          color: [59, 130, 246],
+          columns: {
+            lat: "Latitude",
+            lng: "Longitude",
+          },
+          isVisible: true,
+          visConfig: {
+            radius: 10,
+            fixedRadius: true,
+            opacity: 1,
+            outline: true,
+            thickness: 2,
+            filled: true,
+            billboard: false,
+            allowHover: true,
+          },
+        })
+      );
+
+      store.dispatch(
+        layerConfigChange(candidateLayer, {
+          label: "Candidate Location",
+          color: [239, 68, 68],
+          columns: {
+            lat: "Latitude",
+            lng: "Longitude",
+          },
+          isVisible: true,
+          visConfig: {
+            radius: 18,
+            fixedRadius: true,
+            opacity: 1,
+            outline: true,
+            thickness: 2,
+            filled: true,
+            billboard: false,
+            allowHover: true,
+          },
+        })
+      );
+
+      if (catchmentLayer) {
+        store.dispatch(
+          layerConfigChange(catchmentLayer, {
+            label: `Candidate Catchment (${radiusMeters}m)`,
+            color: [245, 158, 11],
+            columns: {
+              geojson: {
+                value: "geojson",
+                fieldIdx: 0,
+              },
+            },
+            isVisible: true,
+            visConfig: {
+              opacity: 0.18,
+              strokeOpacity: 0.95,
+              thickness: 2,
+              stroked: true,
+              filled: true,
+              allowHover: true,
+            },
+          })
+        );
+
+        console.log("GeoPulse candidate catchment configured:", radiusMeters, "m");
+      } else {
+        console.warn("GeoPulse catchment GeoJSON layer was not auto-created yet.");
+      }
+
+      console.log("GeoPulse impact layers configured:", {
+        candidate: candidateRows.length,
+        existingStores: storeRows.length,
+      });
+    };
+
+    unsubscribe = store.subscribe(configureImpactLayers);
+
+    store.dispatch(
+      addDataToMap({
+        datasets: [
+          {
+            info: {
+              label: "GeoPulse Candidate Location",
+              id: "impact_candidate",
+            },
+            data: {
+              fields: [
+                { name: "Latitude", type: "real" },
+                { name: "Longitude", type: "real" },
+                { name: "LocationName", type: "string" },
+              ],
+              rows: candidateRows,
+            },
+          },
+          {
+            info: {
+              label: "GeoPulse Existing Stores",
+              id: "impact_stores",
+            },
+            data: {
+              fields: [
+                { name: "Latitude", type: "real" },
+                { name: "Longitude", type: "real" },
+                { name: "StoreID", type: "string" },
+                { name: "StoreName", type: "string" },
+              ],
+              rows: storeRows,
+            },
+          },
+          {
+            info: {
+              label: "GeoPulse Candidate Catchment",
+              id: "impact_catchment",
+            },
+            data: {
+              fields: [
+                {
+                  name: "geojson",
+                  type: "geojson",
+                  analyzerType: "GEOMETRY",
+                },
+              ],
+              rows: catchmentRows,
+            },
+          },
+        ],
+        options: {
+          centerMap: false,
+          readOnly: false,
+          autoCreateLayers: true,
+        },
+      })
+    );
+
+    configureImpactLayers();
+
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
+  }, [mapConfigInitialized, impactResult]);
 
   useEffect(() => {
     if (!h3Rows.length) return;
